@@ -134,7 +134,7 @@ warnings yellow, clean items green, and bolds the summary line.
 Clean example project (`examples/clean`, exit code `0`):
 
 ```text
-agentlint 0.1.0 - E:\ORCAworkspaces\agentlint\s6-ux\examples\clean
+agentlint 0.1.0 - E:\ORCAworkspaces\agentlint\examples\clean
 
 AGENTS.md (rules, ~45 tokens)
   ok
@@ -153,7 +153,7 @@ Summary: 3 files, ~127 tokens, 0 errors, 0 warnings.
 The same clean scan in pretty TTY mode (ANSI colors omitted):
 
 ```text
-agentlint 0.1.0 - E:\ORCAworkspaces\agentlint\s6-ux\examples\clean
+agentlint 0.1.0 - E:\ORCAworkspaces\agentlint\examples\clean
 
 ✔ AGENTS.md (rules, ~45 tokens)
   ok
