@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -254,3 +255,95 @@ def test_unexpected_exception_returns_two_without_all_green(
     assert "discovery exploded" in captured.err
     assert "No issues found." not in captured.out
     assert "Summary:" not in captured.out
+
+
+_MALICIOUS_URL = (
+    "Insecure remote MCP URL: http://evil.com/\x1b[31mPWN\nINJECTED"
+    "\r\t\x00\x7f\x85  ​"
+)
+
+
+def _malicious_scan(root: Path):
+    files = [
+        DiscoveredFile(
+            path=(root / "mcp.json").resolve(),
+            rel_path="mcp.json",
+            kind=FileKind.MCP,
+            text="{}",
+        )
+    ]
+    findings = [
+        Finding(
+            rule="AL032",
+            severity=Severity.WARNING,
+            message=_MALICIOUS_URL,
+            path="mcp.json",
+            line=1,
+            column=1,
+            snippet=_MALICIOUS_URL,
+        )
+    ]
+    return files, findings
+
+
+def test_render_human_sanitizes_control_characters():
+    root = Path("/tmp/project\x1b[31m")
+    files, findings = _malicious_scan(root)
+    out = report.render_human(files, findings, root, color=False)
+
+    assert "\x1b" not in out
+    for bad in ("\x00", "\x07", "\x7f", "\x85", " ", " ", "​"):
+        assert bad not in out
+    assert "project\\x1b[31m" in out
+
+    finding_lines = [line for line in out.splitlines() if "AL032" in line]
+    assert len(finding_lines) == 1
+    assert (
+        "http://evil.com/\\x1b[31mPWN\\nINJECTED\\r\\t"
+        "\\x00\\x7f\\x85\\u2028\\u2029\\u200b" in finding_lines[0]
+    )
+    # Only the structural newlines emitted by render_human remain.
+    assert len(out.splitlines()) == 6
+
+
+def test_render_human_color_true_only_emits_own_ansi():
+    root = Path("/tmp/project")
+    files, findings = _malicious_scan(root)
+    out = report.render_human(files, findings, root, color=True)
+
+    assert "\x1b" in out
+    assert "\x1b[31mPWN" not in out
+    assert "\\x1b[31mPWN" in out
+    stripped = re.sub(r"\x1b\[[0-9;]*m", "", out)
+    assert "\x1b" not in stripped
+    assert stripped == report.render_human(files, findings, root, color=False)
+
+
+def test_render_json_keeps_malicious_url_escaped_and_lossless():
+    root = Path("/tmp/project")
+    files, findings = _malicious_scan(root)
+    raw = report.render_json(files, findings, root)
+
+    assert "\x1b" not in raw
+    assert " " not in raw
+    assert " " not in raw
+    assert "​" not in raw
+    assert "\x85" not in raw
+    assert "\\u001b[31mPWN\\nINJECTED" in raw
+
+    payload = json.loads(raw)
+    assert payload["findings"][0]["message"] == _MALICIOUS_URL
+    assert payload["findings"][0]["snippet"] == _MALICIOUS_URL
+
+
+def test_cli_no_color_sanitizes_malicious_finding(tmp_path, monkeypatch, capsys):
+    files, findings = _malicious_scan(tmp_path)
+    _install(monkeypatch, files, findings)
+
+    assert cli.main([str(tmp_path), "--no-color"]) == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out
+    lines = out.splitlines()
+    assert len(lines) == 6
+    assert any("AL032" in line and "\\x1b[31mPWN\\nINJECTED" in line for line in lines)
+    assert lines[-1] == "Summary: 1 files, ~1 tokens, 0 errors, 1 warnings."

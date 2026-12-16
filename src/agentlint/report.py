@@ -23,9 +23,40 @@ _RED = "\x1b[31m"
 _YELLOW = "\x1b[33m"
 _GREEN = "\x1b[32m"
 
+_VISIBLE_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+
 
 def _root_str(root: Path | str) -> str:
     return str(Path(root).resolve())
+
+
+def _sanitize(text: str) -> str:
+    """Escape control/invisible characters from scanned content for terminals.
+
+    C0/C1 control characters, DEL, format characters, surrogates, and
+    line/paragraph separators are replaced with readable escape sequences so
+    a single finding always occupies exactly one output line and scanned
+    content can never inject terminal escapes.
+    """
+    out: list[str] = []
+    for ch in text:
+        escaped = _VISIBLE_ESCAPES.get(ch)
+        if escaped is not None:
+            out.append(escaped)
+            continue
+        category = unicodedata.category(ch)
+        if category not in _UNSAFE_CATEGORIES:
+            out.append(ch)
+            continue
+        cp = ord(ch)
+        if category == "Cc" and cp <= 0xFF:
+            out.append(f"\\x{cp:02x}")
+        elif cp <= 0xFFFF:
+            out.append(f"\\u{cp:04x}")
+        else:
+            out.append(f"\\U{cp:08x}")
+    return "".join(out)
 
 
 def _file_sort_key(entry: DiscoveredFile) -> str:
@@ -88,10 +119,10 @@ def _escape_format_chars(text: str) -> str:
     """
     out: list[str] = []
     for ch in text:
-        if unicodedata.category(ch) != "Cf":
+        cp = ord(ch)
+        if unicodedata.category(ch) not in _UNSAFE_CATEGORIES or cp < 0x7F:
             out.append(ch)
             continue
-        cp = ord(ch)
         if cp <= 0xFFFF:
             out.append(f"\\u{cp:04x}")
         else:
@@ -130,23 +161,25 @@ def render_human(
     for finding in ordered_findings:
         by_path.setdefault(finding.path, []).append(finding)
 
-    lines: list[str] = [f"agentlint {VERSION} - {_root_str(root)}"]
+    lines: list[str] = [f"agentlint {VERSION} - {_sanitize(_root_str(root))}"]
     total_tokens = 0
     for index, file in enumerate(ordered_files):
         tokens = estimate_tokens(file.text)
         total_tokens += tokens
+        rel_path = _sanitize(file.rel_path)
         lines.append("")
-        lines.append(f"{file.rel_path} ({file.kind.value}, ~{tokens} tokens)")
+        lines.append(f"{rel_path} ({_sanitize(file.kind.value)}, ~{tokens} tokens)")
         file_findings = by_path.get(file.rel_path, [])
         if not file_findings:
             lines.append("  " + _paint("ok", _GREEN, color))
             continue
         for finding in file_findings:
             sev_code = _RED if finding.severity == Severity.ERROR else _YELLOW
-            severity = _paint(finding.severity.value, sev_code, color)
+            severity = _paint(_sanitize(finding.severity.value), sev_code, color)
             lines.append(
-                f"  {severity}  {finding.rule}  "
-                f"{finding.path}:{finding.line}:{finding.column}  {finding.message}"
+                f"  {severity}  {_sanitize(finding.rule)}  "
+                f"{_sanitize(finding.path)}:{finding.line}:{finding.column}  "
+                f"{_sanitize(finding.message)}"
             )
 
     if not ordered_findings:
