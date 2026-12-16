@@ -51,7 +51,10 @@ def _classify(rel_path: str) -> FileKind | None:
 
 def _read(path: Path, rel_path: str, kind: FileKind) -> DiscoveredFile | None:
     try:
-        text = path.read_text(encoding="utf-8-sig", errors="replace")
+        with path.open("rb") as fp:
+            bom = fp.read(2)
+        encoding = "utf-16" if bom in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+        text = path.read_text(encoding=encoding, errors="replace")
     except OSError:
         return None
     return DiscoveredFile(path=path, rel_path=rel_path, kind=kind, text=text)

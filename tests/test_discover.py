@@ -175,3 +175,43 @@ def test_discovered_file_fields(tmp_path):
     assert isinstance(f, DiscoveredFile)
     assert f.path == p
     assert f.text == "some rule\n"
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+def test_utf16_bom_files_are_decoded_cleanly(tmp_path, encoding):
+    bom = b"\xff\xfe" if encoding == "utf-16-le" else b"\xfe\xff"
+    content = "# 中文规则\nUse spaces.\n"
+    (tmp_path / "CLAUDE.md").write_bytes(bom + content.encode(encoding))
+    (f,) = discover_files(tmp_path)
+    assert f.text == content
+    assert "\ufffd" not in f.text
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"",
+        b"\xef\xbb\xbf",
+        b"\xff\xfe",
+        b"\xfe\xff",
+    ],
+)
+def test_empty_and_bom_only_files_do_not_crash(tmp_path, raw):
+    (tmp_path / "CLAUDE.md").write_bytes(raw)
+    (f,) = discover_files(tmp_path)
+    assert f.text == ""
+
+
+def test_unicode_and_spaces_in_directory_path(tmp_path):
+    target = tmp_path / "项目 目录 with spaces"
+    _write(target, "skills/中文技能/SKILL.md", "# skill\n")
+    (f,) = discover_files(target)
+    assert f.rel_path == "skills/中文技能/SKILL.md"
+    assert f.kind == FileKind.SKILL
+
+
+def test_basename_case_sensitivity_exact_match(tmp_path):
+    _write(tmp_path, "claude.md", "lowercase\n")
+    _write(tmp_path, "AGENTS.md", "exact\n")
+    found = discover_files(tmp_path)
+    assert [f.rel_path for f in found] == ["AGENTS.md"]
