@@ -347,3 +347,74 @@ def test_cli_no_color_sanitizes_malicious_finding(tmp_path, monkeypatch, capsys)
     assert len(lines) == 6
     assert any("AL032" in line and "\\x1b[31mPWN\\nINJECTED" in line for line in lines)
     assert lines[-1] == "Summary: 1 files, ~1 tokens, 0 errors, 1 warnings."
+
+
+def test_help_exits_zero_and_lists_flags_exit_codes_and_rules(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--help"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    for flag in ("--json", "--strict", "--max-tokens", "--no-color", "--version"):
+        assert flag in out
+    assert "exit codes:" in out
+    assert "AL001" in out and "AL032" in out
+
+
+def test_max_tokens_negative_and_unknown_flag_exit_two(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--max-tokens", "-5"])
+    assert exc.value.code == 2
+    assert "--max-tokens" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as exc2:
+        cli.main(["--unknown-flag"])
+    assert exc2.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err
+
+
+def test_tilde_path_is_expanded(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home_dir"
+    project = home / "proj"
+    project.mkdir(parents=True)
+    (project / "CLAUDE.md").write_text("# clean\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+    code = cli.main(["~/proj", "--json"])
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["summary"]["files"] == 1
+    assert payload["summary"]["errors"] == 0
+
+
+def test_windows_backslash_unicode_spaces_and_single_file_target(tmp_path, monkeypatch, capsys):
+    sub = tmp_path / "中文 目录 with spaces"
+    sub.mkdir()
+    target = sub / "CLAUDE.md"
+    target.write_text("# clean\n", encoding="utf-8")
+
+    # Relative path via chdir
+    monkeypatch.chdir(tmp_path)
+    rel_arg = "中文 目录 with spaces\\CLAUDE.md" if "\\" in str(target) else "中文 目录 with spaces/CLAUDE.md"
+    assert cli.main([rel_arg, "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["files"][0]["path"] == "CLAUDE.md"
+    assert payload["summary"]["errors"] == 0
+
+
+def test_large_file_over_2mb_completes_fast_and_hits_al022(tmp_path, capsys):
+    import time
+
+    line = "Follow standard coding style and keep changes minimal.\n"
+    repeats = (2 * 1024 * 1024) // len(line) + 100
+    (tmp_path / "CLAUDE.md").write_text(line * repeats, encoding="utf-8")
+
+    t0 = time.monotonic()
+    code = cli.main([str(tmp_path), "--json"])
+    elapsed = time.monotonic() - t0
+
+    assert code == 0
+    assert elapsed < 5.0
+    payload = json.loads(capsys.readouterr().out)
+    rules = [f["rule"] for f in payload["findings"]]
+    assert "AL022" in rules

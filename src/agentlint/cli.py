@@ -29,10 +29,32 @@ def _reconfigure_streams() -> None:
             pass
 
 
+_HELP_EPILOG = """exit codes:
+  0  No error-severity findings (warnings allowed unless --strict)
+  1  At least one error (or warning when --strict is set)
+  2  Usage error, missing path, or unexpected scan failure
+
+rules:
+  AL001  error    hidden-unicode              Hidden/bidi/tag Unicode characters
+  AL002  error    prompt-injection            Prompt-injection phrases (EN/ZH)
+  AL003  error    suspicious-exec             Remote exec / exfiltration patterns
+  AL010  error    hardcoded-secret            API keys, tokens, private keys
+  AL011  error    allowed-commands-wildcard   Wildcard entries in allowed_commands
+  AL012  error    allowed-commands-dangerous  Dangerous commands in allowed_commands
+  AL020  warning  dead-path                   Broken relative paths (rules/skill)
+  AL021  warning  conflicting-instructions    Contradictory rules (rules/skill)
+  AL022  warning  token-budget                File exceeds --max-tokens (rules/skill)
+  AL030  error    invalid-config              Invalid JSON in MCP/settings
+  AL031  error    mcp-suspicious-command      Suspicious command in MCP server
+  AL032  warning  mcp-insecure-remote         Cleartext http:// remote MCP URL"""
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agentlint",
         description="Lint and security-scan AI agent rule files and MCP configs.",
+        epilog=_HELP_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("path", nargs="?", default=".", help="directory or file to scan (default: .)")
     parser.add_argument("--json", action="store_true", help="print machine-readable JSON")
@@ -65,7 +87,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.max_tokens <= 0:
         parser.error("--max-tokens must be a positive integer")
 
-    target = Path(args.path)
+    target = Path(args.path).expanduser()
     if not target.exists():
         print(f"agentlint: path not found: {target}", file=sys.stderr)
         return 2
