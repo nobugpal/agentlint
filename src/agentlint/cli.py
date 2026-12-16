@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Sequence
 
@@ -49,8 +50,25 @@ rules:
   AL032  warning  mcp-insecure-remote         Cleartext http:// remote MCP URL"""
 
 
+class _ArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser that prints friendly errors with a copy-paste next step."""
+
+    def error(self, message: str) -> None:
+        self.print_usage(sys.stderr)
+        if "--max-tokens" in message:
+            suggestion = "agentlint . --max-tokens 4000"
+        else:
+            suggestion = "agentlint . --json"
+        self.exit(
+            2,
+            f"{self.prog}: error: {message}\n"
+            f"Try: {suggestion}\n"
+            f"     agentlint --help\n",
+        )
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _ArgumentParser(
         prog="agentlint",
         description="Lint and security-scan AI agent rule files and MCP configs.",
         epilog=_HELP_EPILOG,
@@ -85,13 +103,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.max_tokens <= 0:
-        parser.error("--max-tokens must be a positive integer")
+        parser.error(
+            f"--max-tokens must be a positive integer (>= 1), got {args.max_tokens}"
+        )
 
     target = Path(args.path).expanduser()
     if not target.exists():
-        print(f"agentlint: path not found: {target}", file=sys.stderr)
+        print(f"agentlint: error: path not found: {target}", file=sys.stderr)
+        print(
+            "Try: agentlint .    (scan the current directory)", file=sys.stderr
+        )
+        print("     agentlint --help", file=sys.stderr)
         return 2
 
+    started = time.perf_counter()
     try:
         files = discover_files(target)
         config = ScanConfig(root=target, max_tokens=args.max_tokens)
@@ -99,11 +124,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.json:
             output = render_json(files, findings, target)
         else:
+            color = _use_color(args.no_color)
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
             output = render_human(
-                files, findings, target, color=_use_color(args.no_color)
+                files,
+                findings,
+                target,
+                color=color,
+                pretty=color,
+                elapsed_ms=elapsed_ms,
             )
     except Exception as exc:  # noqa: BLE001 - never report a false all-clear
         print(f"agentlint: error: {exc}", file=sys.stderr)
+        print(
+            "Try: agentlint --help    (or report this issue with the command you ran)",
+            file=sys.stderr,
+        )
         return 2
 
     print(output)

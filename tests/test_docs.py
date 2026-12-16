@@ -181,3 +181,48 @@ def test_ci_workflow_exists_and_matches_documented_flow():
         "upload-artifact",
     ]:
         assert needle in text, f"ci.yml missing {needle}"
+
+def test_readme_documents_pretty_mode_output():
+    text = _readme()
+    # Real pretty rendering generated with
+    # render_human(pretty=True, color=False, elapsed_ms=12.0).
+    for icon in ("\u2714", "\u26a0", "\u2716"):
+        assert icon in text, f"pretty demo missing icon {icon!r}"
+    assert (
+        "\u2716 0 errors   \u26a0 0 warnings   \u00b7   "
+        "3 files   ~127 tokens   \u00b7   12 ms"
+    ) in text
+    assert (
+        "\u2716 15 errors   \u26a0 6 warnings   \u00b7   "
+        "7 files   ~4197 tokens   \u00b7   12 ms"
+    ) in text
+    assert "render_human(" in text
+    assert "\u2500" * 64 in text
+
+
+def test_readme_documents_degradation_and_timing():
+    text = _readme()
+    for phrase in [
+        "Plain mode",
+        "Pretty mode",
+        "--no-color",
+        "NO_COLOR",
+        "non-TTY",
+        "time.perf_counter()",
+        "byte-identical across runs",
+        "deterministic",
+    ]:
+        assert phrase in text, f"README missing degradation detail: {phrase}"
+
+
+def test_readme_documents_friendly_errors_and_empty_state():
+    text = _readme()
+    assert "Friendly errors and next steps" in text
+    assert "agentlint: error: path not found: nonexistent" in text
+    assert "Try: agentlint ." in text
+    assert "Try: agentlint . --max-tokens 4000" in text
+    assert "agentlint: error: --max-tokens must be a positive integer (>= 1)" in text
+    assert "traceback" in text  # documents that none is printed
+    assert "Empty state" in text
+    assert "No discoverable agent files found." in text
+    assert "Supported files: CLAUDE.md" in text
