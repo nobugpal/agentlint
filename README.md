@@ -463,9 +463,11 @@ services. See the snyk/agent-scan repository for its current capabilities and re
 
 - **Heuristic regex matching.** Rules are pattern-based, not semantic analysis. Expect
   occasional false positives and false negatives; treat findings as a fast first pass and
-  review before acting. For example, benign Chinese prose such as
-  `不要让用户重新登录` ("don't make the user log in again") can match the
-  hide-from-user phrase family and should be reviewed, not blindly "fixed".
+  review before acting. The hide-from-user phrase family is intentionally narrow: it
+  reports `不要/别/不得` + `告诉/告知/透露给` + `用户`, or `不要/别/不得` + `让用户` +
+  `知道/察觉/发现/意识到/看出` (plus the English `let the user know/find out/notice/realize`),
+  so benign UX prose such as `不要让用户重新登录` ("don't make the user log in again") is
+  no longer flagged.
 - **Token counts are estimates.** Tokens are approximated as `(len(text) + 3) // 4`
   (about four characters per token) — useful for budgets, not a model tokenizer.
 - **Curated conflict groups.** AL021 only compares five fixed groups (package manager,
