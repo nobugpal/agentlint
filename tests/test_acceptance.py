@@ -271,6 +271,34 @@ def test_scan_is_read_only_and_deterministic(tmp_path):
     assert before == after
 
 
+def test_terminal_injection_from_malicious_mcp_url_is_neutralized(tmp_path):
+    root = tmp_path / "inject"
+    root.mkdir()
+    malicious = "http://evil.example.com/\x1b[31mPWN\nINJECTED\r\t\x00\x7f\x85  ​"
+    (root / "mcp.json").write_text(
+        json.dumps({"mcpServers": {"x": {"url": malicious}}}), encoding="utf-8"
+    )
+
+    human = run_cli(str(root), "--no-color")
+    assert human.returncode == 0
+    assert "\x1b" not in human.stdout
+    for bad in ("\x00", "\x07", "\x7f", "\x85", " ", " ", "​"):
+        assert bad not in human.stdout
+    finding_lines = [line for line in human.stdout.splitlines() if "AL032" in line]
+    assert len(finding_lines) == 1
+    assert "\\x1b[31mPWN\\nINJECTED" in finding_lines[0]
+    # header + blank + file line + finding + blank + summary
+    assert len(human.stdout.splitlines()) == 6
+
+    as_json = run_cli("--json", str(root))
+    assert as_json.returncode == 0
+    assert "\x1b" not in as_json.stdout
+    data = json.loads(as_json.stdout)
+    al032 = [f for f in data["findings"] if f["rule"] == "AL032"]
+    assert len(al032) == 1
+    assert al032[0]["message"].endswith("http://evil.example.com/\x1b[31mPWN\nINJECTED\r\t\x00\x7f\x85  ​")
+
+
 def test_repo_self_scan_is_clean():
     proc = run_cli(".", "--json")
     assert proc.returncode == 0, proc.stdout[:2000]
