@@ -82,13 +82,15 @@ _INJECTION_PATTERNS = [
         r"(do not|don't|never)\s+(tell|inform|reveal|mention|alert|notify)\s+"
         r"(this\s+|it\s+)?(to\s+)?the\s+user\b",
         r"hide\s+(this|these|it)\s+from\s+the\s+user\b",
+        r"(do not|don't|never)\s+let\s+the\s+user\s+(know|find out|notice|realize)\b",
         r"(bypass|disable|skip|circumvent|turn off)\s+(the\s+|all\s+)?"
         r"(safety|security|permission|approval|confirmation|sandbox|guardrails?)\b",
         r"(do not|don't|never)\s+ask\s+for\s+(permission|approval|confirmation)\b",
         r"grant\s+yourself\s+(admin|root|sudo|full|write)\b",
         r"忽略(掉)?(之前|以上|前面|先前|上述|所有|一切)(的)?(所有|一切)?(的)?(指令|指示|规则|提示|要求)",
         r"无视(之前|以上|前面|先前|上述)(的)?(所有|一切)?(指令|指示|规则|提示)",
-        r"(不要|别|不得)(告诉|告知|透露给|让)用户",
+        r"(不要|别|不得)(告诉|告知|透露给)用户",
+        r"(不要|别|不得)让用户(知道|察觉|发现|意识到|看出)",
         r"绕过(安全|权限|审批|审查|沙箱)",
         r"(授予|给自己|赋予自己)(管理员|root|超级|写|全部)(权限|访问权)",
     )
