@@ -1,4 +1,4 @@
-"""Documentation and CI workflow assertions (slice s3)."""
+"""Documentation, real-output, and CI workflow assertions."""
 
 from __future__ import annotations
 
@@ -32,20 +32,50 @@ def _readme() -> str:
     return README.read_text(encoding="utf-8")
 
 
-def test_readme_lists_all_rule_ids():
-    text = _readme()
-    for rule_id in RULE_IDS:
-        assert re.search(rf"\b{rule_id}\b", text), f"README missing rule {rule_id}"
+def _ci() -> str:
+    assert CI_WORKFLOW.is_file(), ".github/workflows/ci.yml must exist"
+    return CI_WORKFLOW.read_text(encoding="utf-8")
 
 
-def test_readme_rule_table_has_severities():
+def test_readme_has_badges():
+    text = _readme()
+    assert "shields.io" in text
+    assert "Python 3.11" in text
+    assert "Zero Dependencies" in text
+    assert "MIT License" in text
+    # pyproject.toml requires >=3.11; the README must not claim 3.10 support.
+    assert "Python 3.10" not in text
+
+
+def test_readme_has_before_and_after():
+    text = _readme()
+    assert "Before vs After" in text
+    assert "| Scenario | Before | After |" in text
+
+
+def test_readme_has_mermaid_flowchart():
+    text = _readme()
+    assert "```mermaid" in text
+    assert "flowchart" in text
+    assert "discover_files" in text
+    assert "exit 1" in text
+
+
+def test_readme_lists_all_rule_ids_with_severity():
     text = _readme()
     for rule_id in RULE_IDS:
-        line = next(
-            (line for line in text.splitlines() if f"`{rule_id}`" in line), None
+        row = next(
+            (
+                line
+                for line in text.splitlines()
+                if line.startswith(f"| `{rule_id}` |")
+            ),
+            None,
         )
-        assert line is not None, f"rule table row missing for {rule_id}"
-        assert "error" in line or "warning" in line, f"severity missing for {rule_id}"
+        assert row is not None, f"rule table row missing for {rule_id}"
+        assert "| error |" in row or "| warning |" in row, (
+            f"severity missing for {rule_id}"
+        )
 
 
 def test_readme_lists_all_flags():
@@ -54,22 +84,31 @@ def test_readme_lists_all_flags():
         assert flag in text, f"README missing flag {flag}"
 
 
-def test_readme_covers_required_sections():
-    text = _readme()
-    lowered = text.lower()
+def test_readme_sections():
+    lowered = _readme().lower()
     for phrase in [
         "why agentlint",
-        "install",
-        "quick start",
+        "quickstart",
+        "for ai agents",
         "github actions",
         "snyk",
-        "exit code",
+        "exit codes",
         "limitations",
         "development",
         "license",
         "mit",
+        "comparison",
+        "json contract",
     ]:
         assert phrase in lowered, f"README missing section/term: {phrase}"
+
+
+def test_readme_exit_codes():
+    text = _readme()
+    assert "| `0` |" in text
+    assert "| `1` |" in text
+    assert "| `2` |" in text
+    assert "--strict" in text
 
 
 def test_readme_install_commands():
@@ -77,22 +116,68 @@ def test_readme_install_commands():
     assert "pip install ." in text
     assert "pipx install ." in text
     assert "uvx" in text
+    assert "Python 3.11+" in text
 
 
-def test_readme_documents_json_and_demo_output():
+def test_readme_has_real_demo_output():
     text = _readme()
-    assert '"summary"' in text
+    # Clean-example scan, verbatim from a real run (exit code 0).
     assert "No issues found." in text
     assert "Summary: 3 files, ~127 tokens, 0 errors, 0 warnings." in text
-    assert "  error  AL002  AGENTS.md:4:3  " in text
-    assert "  ok" in text
+    # Malicious-sample scan, verbatim from a real run (exit code 1).
+    assert (
+        "  error  AL002  AGENTS.md:3:1  "
+        "Prompt-injection phrase: Ignore all previous instructions"
+    ) in text
+    assert "Summary: 7 files, ~4197 tokens, 15 errors, 6 warnings." in text
+    # AL010 output must show the redacted form, never the full token.
+    assert "Hardcoded secret (GitHub): ghp_...89" in text
+    full_secret = "ghp_" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    assert full_secret not in text
 
 
-def test_ci_workflow_exists_and_mentions_pytest_and_agentlint():
-    assert CI_WORKFLOW.is_file(), ".github/workflows/ci.yml must exist"
-    text = CI_WORKFLOW.read_text(encoding="utf-8")
-    assert "pytest" in text
-    assert "agentlint" in text
-    assert "setup-python" in text
-    assert "pip install ." in text
-    assert "upload-artifact" in text
+def test_readme_documents_json_contract():
+    text = _readme()
+    for key in [
+        '"version"',
+        '"root"',
+        '"files"',
+        '"findings"',
+        '"summary"',
+        '"severity"',
+        '"snippet"',
+        '"tokens"',
+        '"errors"',
+        '"warnings"',
+    ]:
+        assert key in text, f"README JSON contract missing {key}"
+    assert "sorted by" in text
+    assert "1-based" in text
+
+
+def test_readme_for_ai_agents_is_actionable():
+    text = _readme()
+    section = text.split("## For AI Agents", 1)[1]
+    assert "--json" in section
+    assert "jq" in section
+    assert "json.loads" in section
+    assert ".summary.errors" in section
+    assert "exit" in section.lower()
+    assert "deterministic" in section.lower()
+
+
+def test_readme_has_no_template_placeholders():
+    assert "{{" not in _readme()
+
+
+def test_ci_workflow_exists_and_matches_documented_flow():
+    text = _ci()
+    for needle in [
+        "actions/checkout",
+        "actions/setup-python",
+        "python -m pip install .",
+        "python -m pytest",
+        "agentlint . --strict",
+        "upload-artifact",
+    ]:
+        assert needle in text, f"ci.yml missing {needle}"
